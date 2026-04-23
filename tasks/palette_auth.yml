@@ -1,0 +1,39 @@
+---
+# =============================================================================
+# Authenticate to the tenant's Palette instance.
+# =============================================================================
+- name: Authenticate to Palette tenant
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/auth/authenticate"
+    method: POST
+    validate_certs: false
+    headers:
+      Content-Type: application/json
+    body_format: json
+    body:
+      emailId: "{{ palette_tenant_admin }}"
+      password: "{{ palette_tenant_password }}"
+      org: "{{ palette_tenant_slug }}"
+    status_code: 200
+  register: tenant_auth
+
+- name: Set tenant token
+  ansible.builtin.set_fact:
+    palette_tenant_token: "{{ tenant_auth.json.Authorization }}"
+
+- name: Fetch current tenant + user identity
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/users/info"
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+    return_content: true
+  register: user_info
+
+- name: Confirm we're in the expected tenant
+  ansible.builtin.assert:
+    that: user_info.json.orgName | lower == palette_tenant_slug
+    fail_msg: >-
+      Authenticated tenant orgName='{{ user_info.json.orgName }}' does not
+      match requested palette_tenant_name='{{ palette_tenant_name }}'. This
+      usually means the credentials belong to a different tenant.

@@ -1,0 +1,89 @@
+---
+# =============================================================================
+# Palette registry reconciliation — per-tenant defaults
+#
+# Every value below can be overridden at runtime via the matching env var.
+# `palette_registries` is the catalogue of registries to ensure exist in the
+# target tenant. Pass your own list via --extra-vars @registries.yml to change
+# it, or leave it alone to provision the SaaS-default registry set.
+# =============================================================================
+
+# --- Tenant identity ---------------------------------------------------------
+palette_tenant_name: "{{ lookup('env', 'PALETTE_TENANT_NAME') | default('default', true) }}"
+palette_tenant_admin: "{{ lookup('env', 'PALETTE_TENANT_ADMIN') | default('marty@insightsoftmax.com', true) }}"
+palette_tenant_password: "{{ lookup('env', 'PALETTE_TENANT_PASSWORD') }}"
+
+# --- Palette URL(s) ----------------------------------------------------------
+# The tenant URL is derived by prefixing the tenant slug onto the base URL
+# (e.g. https://isc.palette.isc-spectro-dev.click). Override this if your
+# deployment uses a different routing scheme.
+palette_base_url: "{{ lookup('env', 'PALETTE_BASE_URL') | default('https://palette.isc-spectro-dev.click', true) }}"
+palette_tenant_slug: "{{ palette_tenant_name | lower }}"
+palette_tenant_url: "{{ palette_base_url | regex_replace('^(https?://)', '\\1' + palette_tenant_slug + '.') }}"
+
+# --- Registry catalogue ------------------------------------------------------
+# Each item defines one registry. Supported kinds and fields:
+#
+#   kind: oci          (ECR or basic OCI registry)
+#     sub_kind: ecr|basic
+#     endpoint: DNS host (no scheme for ECR, URL with scheme for basic)
+#     base_content_path: e.g. production, community
+#     is_private: true|false
+#     provider_type: pack|helm|zarf
+#     credentials:
+#       type: secret|sts|pod-identity|basic|noAuth
+#       # for type=secret (ECR with static AWS creds)
+#       access_key: <key id>
+#       secret_key: <key>
+#       # for type=basic (HTTP basic auth)
+#       username: ...
+#       password: ...
+#       # for type=sts (ECR via STS AssumeRole)
+#       arn: arn:aws:iam::...
+#       external_id: ...
+#
+#   kind: helm         (Helm chart repository)
+#     endpoint: URL to the chart repo (index.yaml parent)
+#     is_private: true|false
+#     credentials:
+#       type: basic|noAuth
+#       username / password (if basic)
+#
+#   kind: pack         (Legacy Spectro packs v1 registry — rarely needed)
+#     endpoint: URL
+#     is_private: true|false
+#     credentials: {type: basic, username, password}
+#
+# Credentials that are sensitive should be supplied from env vars or a
+# separate --extra-vars file so this catalogue can be committed safely.
+palette_registries:
+  - name: "Palette Registry"
+    kind: oci
+    sub_kind: ecr
+    endpoint: "415789037893.dkr.ecr.us-east-1.amazonaws.com"
+    base_content_path: "production"
+    is_private: true
+    provider_type: "pack"
+    credentials:
+      type: secret
+      access_key: "{{ lookup('env', 'PALETTE_ECR_ACCESS_KEY') }}"
+      secret_key: "{{ lookup('env', 'PALETTE_ECR_SECRET_KEY') }}"
+
+  - name: "Palette Community Registry"
+    kind: oci
+    sub_kind: ecr
+    endpoint: "415789037893.dkr.ecr.us-east-1.amazonaws.com"
+    base_content_path: "community"
+    is_private: true
+    provider_type: "pack"
+    credentials:
+      type: secret
+      access_key: "{{ lookup('env', 'PALETTE_ECR_ACCESS_KEY') }}"
+      secret_key: "{{ lookup('env', 'PALETTE_ECR_SECRET_KEY') }}"
+
+  - name: "Bitnami"
+    kind: helm
+    endpoint: "https://charts.bitnami.com/bitnami"
+    is_private: false
+    credentials:
+      type: noAuth

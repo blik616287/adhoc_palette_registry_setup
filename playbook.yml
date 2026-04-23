@@ -1,0 +1,75 @@
+---
+# =============================================================================
+# Palette per-tenant registry reconciliation
+#
+# Adds a catalogue of pack/helm/OCI registries to a Palette tenant. Registries
+# are tenant-scoped in Palette — this playbook must be run once per tenant
+# that needs access to them.
+#
+# Usage:
+#   PALETTE_TENANT_NAME=isc \
+#   PALETTE_TENANT_PASSWORD='xxx' \
+#   PALETTE_ECR_ACCESS_KEY=AKIA... \
+#   PALETTE_ECR_SECRET_KEY=... \
+#   ansible-playbook playbook.yml
+#
+# Override the catalogue with your own list:
+#   ansible-playbook playbook.yml -e @registries.custom.yml
+# =============================================================================
+
+- name: Reconcile Palette registries for tenant
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  pre_tasks:
+    - name: Validate required variables
+      ansible.builtin.assert:
+        that:
+          - palette_tenant_name | length > 0
+          - palette_tenant_admin | length > 0
+          - palette_tenant_password | length > 0
+          - palette_tenant_url | length > 0
+          - palette_registries is iterable and (palette_registries | length > 0)
+        fail_msg: >-
+          Missing required variables. Set them in
+          inventory/group_vars/all.yml or as env vars:
+            PALETTE_TENANT_NAME, PALETTE_TENANT_ADMIN, PALETTE_TENANT_PASSWORD.
+          For ECR registries, also set PALETTE_ECR_ACCESS_KEY and
+          PALETTE_ECR_SECRET_KEY.
+
+    - name: Show target
+      ansible.builtin.debug:
+        msg:
+          - "Tenant:        {{ palette_tenant_name }}"
+          - "Tenant URL:    {{ palette_tenant_url }}"
+          - "Admin:         {{ palette_tenant_admin }}"
+          - "Registries:    {{ palette_registries | map(attribute='name') | list }}"
+
+  tasks:
+    - name: Authenticate to Palette tenant
+      ansible.builtin.include_tasks: tasks/palette_auth.yml
+
+    - name: Ensure all registries exist
+      ansible.builtin.include_tasks: tasks/ensure_registries.yml
+
+  post_tasks:
+    - name: List final registry state
+      ansible.builtin.uri:
+        url: "{{ palette_tenant_url }}/v1/registries/metadata"
+        validate_certs: false
+        headers:
+          Authorization: "{{ palette_tenant_token }}"
+        return_content: true
+      register: final_state
+
+    - name: Display summary
+      ansible.builtin.debug:
+        msg:
+          - "============================================"
+          - " Palette Registries Reconciled"
+          - "============================================"
+          - "Tenant:  {{ palette_tenant_name }} ({{ palette_tenant_url }})"
+          - "Current registries:"
+          - "{% for r in final_state.json['items'] %}  - {{ r.kind }} / {{ r.name }}{% if not loop.last %}\n{% endif %}{% endfor %}"
+          - "============================================"

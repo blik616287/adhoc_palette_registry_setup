@@ -1,0 +1,30 @@
+---
+# =============================================================================
+# For each registry in palette_registries, check whether one with the same
+# name already exists in the tenant, and POST the appropriate payload if not.
+# =============================================================================
+- name: List existing registries for the tenant
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/registries/metadata"
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+    return_content: true
+  register: existing
+
+- name: Index existing registries by (kind, name)
+  ansible.builtin.set_fact:
+    existing_keys: >-
+      {{ (existing.json['items'] | default([]))
+         | map(attribute='kind')
+         | zip(existing.json['items'] | default([]) | map(attribute='name'))
+         | map('list')
+         | map('join', '::')
+         | list }}
+
+- name: Reconcile each registry
+  ansible.builtin.include_tasks: ensure_one_registry.yml
+  loop: "{{ palette_registries }}"
+  loop_control:
+    loop_var: reg
+    label: "{{ reg.kind }}/{{ reg.name }}"

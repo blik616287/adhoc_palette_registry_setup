@@ -1,0 +1,143 @@
+---
+# =============================================================================
+# Reconcile a single registry from palette_registries. Invoked with `reg`.
+# =============================================================================
+- name: "[{{ reg.name }}] Validate shape"
+  ansible.builtin.assert:
+    that:
+      - reg.kind in ['oci', 'helm', 'pack']
+      - reg.kind != 'oci' or reg.sub_kind in ['ecr', 'basic']
+      - reg.endpoint is defined and reg.endpoint | length > 0
+      - reg.credentials is defined and reg.credentials.type is defined
+    fail_msg: "Registry entry '{{ reg.name }}' is malformed: {{ reg }}"
+
+- name: "[{{ reg.name }}] Skip if already present"
+  ansible.builtin.set_fact:
+    already_exists: "{{ (reg.kind ~ '::' ~ reg.name) in existing_keys }}"
+
+- name: "[{{ reg.name }}] Already exists — skipping"
+  when: already_exists
+  ansible.builtin.debug:
+    msg: "Registry '{{ reg.name }}' ({{ reg.kind }}) already exists in tenant {{ palette_tenant_name }}; leaving alone"
+
+- name: "[{{ reg.name }}] Create (OCI ECR)"
+  when:
+    - not already_exists
+    - reg.kind == 'oci'
+    - reg.sub_kind == 'ecr'
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/registries/oci/ecr"
+    method: POST
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      metadata:
+        name: "{{ reg.name }}"
+      spec:
+        endpoint: "{{ reg.endpoint }}"
+        baseContentPath: "{{ reg.base_content_path | default('') }}"
+        isPrivate: "{{ reg.is_private | default(true) }}"
+        providerType: "{{ reg.provider_type | default('pack') }}"
+        credentials: >-
+          {{
+            {'credentialType': 'secret',
+             'accessKey': reg.credentials.access_key,
+             'secretKey': reg.credentials.secret_key}
+            if reg.credentials.type == 'secret' else
+            {'credentialType': 'sts',
+             'arn': reg.credentials.arn,
+             'externalId': reg.credentials.external_id | default('')}
+            if reg.credentials.type == 'sts' else
+            {'credentialType': reg.credentials.type}
+          }}
+    status_code: [200, 201]
+
+- name: "[{{ reg.name }}] Create (OCI basic)"
+  when:
+    - not already_exists
+    - reg.kind == 'oci'
+    - reg.sub_kind == 'basic'
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/registries/oci/basic"
+    method: POST
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      metadata:
+        name: "{{ reg.name }}"
+      spec:
+        endpoint: "{{ reg.endpoint }}"
+        baseContentPath: "{{ reg.base_content_path | default('') }}"
+        isPrivate: "{{ reg.is_private | default(true) }}"
+        providerType: "{{ reg.provider_type | default('pack') }}"
+        auth: >-
+          {{
+            {'type': 'basic',
+             'username': reg.credentials.username,
+             'password': reg.credentials.password}
+            if reg.credentials.type == 'basic' else
+            {'type': reg.credentials.type}
+          }}
+    status_code: [200, 201]
+
+- name: "[{{ reg.name }}] Create (Helm)"
+  when:
+    - not already_exists
+    - reg.kind == 'helm'
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/registries/helm"
+    method: POST
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      metadata:
+        name: "{{ reg.name }}"
+      spec:
+        endpoint: "{{ reg.endpoint }}"
+        isPrivate: "{{ reg.is_private | default(false) }}"
+        auth: >-
+          {{
+            {'type': 'basic',
+             'username': reg.credentials.username,
+             'password': reg.credentials.password}
+            if reg.credentials.type == 'basic' else
+            {'type': reg.credentials.type}
+          }}
+    status_code: [200, 201]
+
+- name: "[{{ reg.name }}] Create (legacy pack)"
+  when:
+    - not already_exists
+    - reg.kind == 'pack'
+  ansible.builtin.uri:
+    url: "{{ palette_tenant_url }}/v1/registries/pack"
+    method: POST
+    validate_certs: false
+    headers:
+      Authorization: "{{ palette_tenant_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      metadata:
+        name: "{{ reg.name }}"
+      spec:
+        endpoint: "{{ reg.endpoint }}"
+        isPrivate: "{{ reg.is_private | default(true) }}"
+        auth: >-
+          {{
+            {'type': 'basic',
+             'username': reg.credentials.username,
+             'password': reg.credentials.password}
+            if reg.credentials.type == 'basic' else
+            {'type': reg.credentials.type}
+          }}
+    status_code: [200, 201]
