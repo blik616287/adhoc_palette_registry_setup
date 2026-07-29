@@ -65,3 +65,7 @@ The playbook lists existing registries first and skips any entry whose
 - Create system-level registries (requires `/system` console privileges)
 - Provision registry credentials in a secret manager
 - Push packs — just registers the registry so Palette can discover them
+
+## License
+
+[MIT](LICENSE) © 2026 Martin Forde <mforde84@gmail.com>, [Blik Labs](https://bliklabs.com).
